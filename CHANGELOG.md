@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0 — unreleased
+
+- GenVM calldata encode/decode, `txCalldata` for calls and deploys.
+- `addTransaction` encoding for GenLayer consensus contracts v0.6.x, tx id from receipt logs.
+- Explicit `messageAllocations` (`MessageAllocation`, `message_allocations:` option), as
+  genlayer-js 2.2.0 encodes them; empty by default (the shared `totalMessageFees` pool).
+- Fees: live fee policy, genlayer-js default distribution, `calculateRoundFees`.
+- Status / execution-result / result codes and lifecycle, as genlayer-js maps them.
+- `Client`: write, deploy, `gen_call` read, status, `await_status` to FINALIZED.
+- Vectors generated with genlayer-js 2.2.0 (`scripts/vectors/`).
+- Network profiles: Bradbury Phase 3, Clarke.

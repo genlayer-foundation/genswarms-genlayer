@@ -1,0 +1,10 @@
+/_build/
+/deps/
+/doc/
+/cover/
+erl_crash.dump
+*.ez
+.env
+/scripts/vectors/node_modules/
+/scripts/vectors/package-lock.json
+/checks/leak-patterns.local

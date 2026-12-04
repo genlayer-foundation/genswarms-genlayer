@@ -1,0 +1,9 @@
+{
+  "name": "genswarms-genlayer-vectors",
+  "private": true,
+  "type": "module",
+  "description": "Generates test/vectors/*.json from genlayer-js so the Elixir encoders are checked against the reference SDK",
+  "dependencies": {
+    "genlayer-js": "2.2.0"
+  }
+}

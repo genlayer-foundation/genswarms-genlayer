@@ -1,0 +1,13 @@
+{
+  "module": "Genswarms.GenLayer",
+  "files": [
+    "lib/genswarms/genlayer.ex",
+    "lib/genswarms/genlayer/calldata.ex",
+    "lib/genswarms/genlayer/client.ex",
+    "lib/genswarms/genlayer/consensus.ex",
+    "lib/genswarms/genlayer/fees.ex",
+    "lib/genswarms/genlayer/network.ex",
+    "lib/genswarms/genlayer/status.ex",
+    "lib/genswarms/genlayer/tx_data.ex"
+  ]
+}

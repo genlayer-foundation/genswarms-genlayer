@@ -1,0 +1,14 @@
+{
+  "registry": {
+    "scope": "genlayer-foundation"
+  },
+  "packages": [
+    {
+      "name": "genswarms-genlayer",
+      "dir": ".",
+      "kind": "library",
+      "description": "GenLayer transactions: GenVM calldata, addTransaction with fees, gen_call reads, consensus status polling to FINALIZED. Built on genswarms-evm",
+      "module": "Genswarms.GenLayer"
+    }
+  ]
+}
