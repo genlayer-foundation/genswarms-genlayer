@@ -6,8 +6,9 @@ defmodule Genswarms.GenLayer.ClientTest do
 
   defmodule StatusRpc do
     # Answers eth_call status reads from a per-test script in the process dictionary.
-    def call(_url, "eth_call", [%{data: "0x" <> data}, "latest"]) do
+    def call(_url, "eth_call", [%{to: to, data: "0x" <> data}, "latest"]) do
       sel = String.slice(data, 0, 8)
+      send(self(), {:eth_call, to, sel})
       [next | rest] = Process.get({:script, sel}, [0])
       if rest != [], do: Process.put({:script, sel}, rest)
       if next == :err, do: {:error, :boom}, else: {:ok, word(next)}
@@ -52,13 +53,97 @@ defmodule Genswarms.GenLayer.ClientTest do
             }} = Client.status(client(), @tx)
   end
 
+  test "status/2 while processing reads only the stored status" do
+    script([3], [1], [1])
+    c = client()
+
+    assert {:ok,
+            %{
+              status: :committing,
+              execution_result: nil,
+              result: nil,
+              lifecycle: %{state: :processing, phase: :committing},
+              successful: false
+            }} = Client.status(c, @tx)
+
+    assert_received {:eth_call, _, sel}
+    assert sel == selector("getStoredTransactionStatus(bytes32)")
+    refute_received {:eth_call, _, _}
+  end
+
+  test "status/2 once decided reads the execution result and result too" do
+    script([5], [2], [1])
+
+    assert {:ok,
+            %{
+              status: :accepted,
+              execution_result: :finished_with_error,
+              result: :majority_agree,
+              lifecycle: %{state: :decided, outcome: :accepted},
+              successful: false
+            }} = Client.status(client(), @tx)
+
+    tm = Network.profile(:bradbury).transaction_manager
+
+    assert_received {:eth_call, _, _}
+    assert_received {:eth_call, ^tm, _}
+    assert_received {:eth_call, ^tm, _}
+    refute_received {:eth_call, _, _}
+  end
+
+  test "status/2 looks up an unpinned TransactionManager once and caches it" do
+    # A unique ConsensusData address keeps this test's cache entry its own.
+    cd =
+      "0x" <>
+        (System.unique_integer([:positive])
+         |> Integer.to_string(16)
+         |> String.pad_leading(40, "0"))
+
+    net = %{Network.profile(:clarke) | consensus_data: cd, transaction_manager: nil}
+    c = Client.new(net, rpc_mod: StatusRpc)
+
+    am = 0xAA
+    tm = 0xBB
+    Process.put({:script, selector("addressManager()")}, [am])
+    Process.put({:script, selector("getAddress(string)")}, [tm])
+    script([1, 7, 7], [1], [1])
+
+    tm_addr = "0x" <> String.pad_leading("bb", 40, "0")
+
+    # Processing: no lookup at all.
+    assert {:ok, %{status: :pending}} = Client.status(c, @tx)
+    assert_received {:eth_call, ^cd, _}
+    refute_received {:eth_call, _, _}
+
+    # First decided poll: one lookup (2 calls), then the 3 status reads.
+    assert {:ok, %{status: :finalized, successful: true}} = Client.status(c, @tx)
+    calls = collect_calls()
+    assert length(calls) == 5
+    assert Enum.count(calls, fn {to, _} -> String.downcase(to) == tm_addr end) == 2
+
+    # Later polls reuse the cached address.
+    assert {:ok, %{status: :finalized}} = Client.status(c, @tx)
+    assert length(collect_calls()) == 3
+    assert {:ok, tm_cached} = Network.transaction_manager(net)
+    assert String.downcase(tm_cached) == tm_addr
+  end
+
+  defp collect_calls(acc \\ []) do
+    receive do
+      {:eth_call, to, sel} -> collect_calls([{to, sel} | acc])
+    after
+      0 -> Enum.reverse(acc)
+    end
+  end
+
   test "await_status polls through processing and accepted until finalized, riding out errors" do
-    script([1, 4, :err, 5, 5, 7], [0, 0, 1, 1, 1], [0, 0, 1, 1, 1])
+    # execution result / result are read only on decided polls (5, 5, 7)
+    script([1, 4, :err, 5, 5, 7], [1], [1])
     assert {:ok, %{status: :finalized}} = Client.await_status(client(), @tx, interval_ms: 0)
   end
 
   test "await_status until: :decided stops at accepted" do
-    script([2, 5], [0, 1], [0, 1])
+    script([2, 5], [1], [1])
 
     assert {:ok, %{status: :accepted, lifecycle: %{state: :decided}}} =
              Client.await_status(client(), @tx, until: :decided, interval_ms: 0)

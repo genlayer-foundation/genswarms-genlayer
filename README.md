@@ -43,7 +43,7 @@ an absolute path.
 | `Fees` | `read_policy/2`, `estimate/2`, `fee_value/4`, `headroom/1`, `requires_deposit?/1`, `validators_per_round/1`, `read_validators_per_round/3`, `new/1` |
 | `MessageAllocation` | `new/1`, `normalize/1`, `to_abi/1`, `total_message_fees/1`, `external_fee_params/2`, `root_parent_index/0`, `call_key_wildcard/0`, `call_key_unnamed/0` |
 | `Status` | `status_name/1`, `execution_result_name/1`, `result_name/1`, `lifecycle/2`, `successful?/2`, `decided?/1`, `final?/1`, `wire_name/1` |
-| `Network` | `profile/2` (`:bradbury`, `:clarke`), `custom/1`, `resolve_transaction_manager/1` |
+| `Network` | `profile/2` (`:bradbury`, `:clarke`), `custom/1`, `resolve_transaction_manager/2`, `transaction_manager/2` (cached) |
 | `Client` | `new/2`, `write/6`, `deploy/5`, `read/5`, `gen_call_params/4`, `status/2`, `await_status/3` |
 
 All modules are under `Genswarms.GenLayer.`
@@ -66,9 +66,12 @@ are arrays; maps (string or atom keys) are maps, keys sorted by code point. No f
    is submitted through `Genswarms.Evm.Chain.send/5` under the caller's action key.
 4. The GenLayer tx id is read from the receipt's `NewTransaction` (or
    `CreatedTransaction`) log emitted by ConsensusMain.
-5. `await_status/3` polls `ConsensusData.getStoredTransactionStatus`,
-   `TransactionManager.getTxExecutionResult` and `getResult` (plain `eth_call`) until
-   `FINALIZED` (or `CANCELED`). Only `FINALIZED` is irreversible; `ACCEPTED` can be appealed.
+5. `await_status/3` polls `ConsensusData.getStoredTransactionStatus` (plain `eth_call`)
+   until `FINALIZED` (or `CANCELED`); once the tx is decided each poll also reads
+   `TransactionManager.getTxExecutionResult` and `getResult`. While it is still
+   processing, `status/2` makes one call and returns `execution_result: nil`,
+   `result: nil`, `successful: false`. Only `FINALIZED` is irreversible; `ACCEPTED` can be
+   appealed.
 
 ## Funding messages
 
@@ -133,7 +136,7 @@ this one depends on `genswarms_evm` from git (see Install).
 - Deriving message call keys and internal message fee params (genlayer-js
   `deriveInternalMessageCallKey`, `encodeInternalMessageFeeParams`); pass them as bytes.
 - Full transaction decoding (`ConsensusData` + `BigRounds` struct reads); status uses the
-  three scalar views above.
+  scalar views above.
 - Studio / localnet (`sim_*`) networks.
 
 ## Checks
