@@ -207,18 +207,41 @@ defmodule Genswarms.GenLayer.Client do
   # ── status ───────────────────────────────────────────────────────────────────
 
   @doc """
-  Current consensus state of a GenLayer tx (three `eth_call`s, no key, no node):
+  Current consensus state of a GenLayer tx (plain `eth_call`s, no key, no node):
 
       {:ok, %{status: :finalized, execution_result: :finished_with_return,
               result: :majority_agree, lifecycle: %{state: :finalized, outcome: :accepted},
               successful: true}}
+
+  While the tx is still processing (not `Status.decided?/1`), only the stored status is
+  read (one `eth_call`): `execution_result` and `result` are `nil` and `successful` is
+  `false`. Once it is decided, the TransactionManager's execution result and round result
+  are read too (three `eth_call`s). A network without a pinned TransactionManager looks it
+  up once (`Network.transaction_manager/2`, cached).
   """
   def status(%__MODULE__{network: net} = c, tx_id) do
-    with {:ok, net} <- Network.resolve_transaction_manager(net),
-         {:ok, s} <- uint8(c, net.consensus_data, "getStoredTransactionStatus", tx_id),
-         {:ok, e} <- uint8(c, net.transaction_manager, "getTxExecutionResult", tx_id),
-         {:ok, r} <- uint8(c, net.transaction_manager, "getResult", tx_id) do
+    with {:ok, s} <- uint8(c, net.consensus_data, "getStoredTransactionStatus", tx_id) do
       status = Status.status_name(s)
+
+      if Status.decided?(status) do
+        decided_status(c, tx_id, status)
+      else
+        {:ok,
+         %{
+           status: status,
+           execution_result: nil,
+           result: nil,
+           lifecycle: Status.lifecycle(status),
+           successful: false
+         }}
+      end
+    end
+  end
+
+  defp decided_status(%__MODULE__{network: net} = c, tx_id, status) do
+    with {:ok, tm} <- Network.transaction_manager(net, rpc_mod: c.rpc_mod),
+         {:ok, e} <- uint8(c, tm, "getTxExecutionResult", tx_id),
+         {:ok, r} <- uint8(c, tm, "getResult", tx_id) do
       exec = Status.execution_result_name(e)
       result = Status.result_name(r)
 

@@ -50,7 +50,7 @@ defmodule Genswarms.GenLayer.Network do
       consensus_main: "0xa44222E0beDaB12329557499ae6E555b1c9D02ee",
       consensus_data: "0x16Ef1E1EF400A7fE0e572445974b95DA17370de9",
       fee_manager: "0xd072dce2439d46C1F972810C6593D744c919b48a",
-      # not in the genlayer-js profile; resolve with `resolve_transaction_manager/1`
+      # not in the genlayer-js profile; looked up (and cached) by `transaction_manager/2`
       transaction_manager: nil
     }
   }
@@ -65,23 +65,26 @@ defmodule Genswarms.GenLayer.Network do
 
   @doc """
   Read the TransactionManager address through ConsensusData → AddressManager when a
-  profile does not pin it. `{:ok, network}` | `{:error, _}`.
-  """
-  def resolve_transaction_manager(%__MODULE__{transaction_manager: tm} = net) when is_binary(tm),
-    do: {:ok, net}
+  profile does not pin it (two `eth_call`s). `{:ok, network}` | `{:error, _}`.
 
-  def resolve_transaction_manager(%__MODULE__{} = net) do
-    alias Genswarms.Evm.{Abi, Rpc}
+  Always reads the chain; use `transaction_manager/2` for a cached lookup.
+  Options: `:rpc_mod` (`Genswarms.Evm.Rpc`).
+  """
+  def resolve_transaction_manager(net, opts \\ [])
+
+  def resolve_transaction_manager(%__MODULE__{transaction_manager: tm} = net, _opts)
+      when is_binary(tm),
+      do: {:ok, net}
+
+  def resolve_transaction_manager(%__MODULE__{} = net, opts) do
+    alias Genswarms.Evm.Abi
+    rpc = Keyword.get(opts, :rpc_mod, Genswarms.Evm.Rpc)
 
     with {:ok, am_hex} <-
-           Rpc.call_tx(net.chain_rpc, %{
-             to: net.consensus_data,
-             data: hex(Abi.encode_call("addressManager", [], []))
-           }),
+           eth_call(rpc, net, net.consensus_data, Abi.encode_call("addressManager", [], [])),
          [am] <- Abi.decode_result([:address], unhex(am_hex)),
-         data = hex(Abi.encode_call("getAddress", [:string], ["TransactionManager"])),
-         {:ok, tm_hex} <-
-           Rpc.call_tx(net.chain_rpc, %{to: "0x" <> Base.encode16(am, case: :lower), data: data}),
+         data = Abi.encode_call("getAddress", [:string], ["TransactionManager"]),
+         {:ok, tm_hex} <- eth_call(rpc, net, "0x" <> Base.encode16(am, case: :lower), data),
          [tm] <- Abi.decode_result([:address], unhex(tm_hex)) do
       {:ok, %{net | transaction_manager: Genswarms.Evm.Address.checksum(tm)}}
     else
@@ -89,6 +92,35 @@ defmodule Genswarms.GenLayer.Network do
       other -> {:error, {:unexpected, other}}
     end
   end
+
+  @doc """
+  The TransactionManager address: the pinned one, or one resolved with
+  `resolve_transaction_manager/2` and then cached for the life of the VM (per chain id and
+  ConsensusData address), so status polls do not repeat the lookup. A failed lookup is not
+  cached. Options: `:rpc_mod`. `{:ok, address}` | `{:error, _}`.
+  """
+  def transaction_manager(net, opts \\ [])
+
+  def transaction_manager(%__MODULE__{transaction_manager: tm}, _opts) when is_binary(tm),
+    do: {:ok, tm}
+
+  def transaction_manager(%__MODULE__{} = net, opts) do
+    key = {__MODULE__, :transaction_manager, net.chain_id, String.downcase(net.consensus_data)}
+
+    case :persistent_term.get(key, nil) do
+      tm when is_binary(tm) ->
+        {:ok, tm}
+
+      nil ->
+        with {:ok, %{transaction_manager: tm}} <- resolve_transaction_manager(net, opts) do
+          :persistent_term.put(key, tm)
+          {:ok, tm}
+        end
+    end
+  end
+
+  defp eth_call(rpc, net, to, data),
+    do: rpc.call(net.chain_rpc, "eth_call", [%{to: to, data: hex(data)}, "latest"])
 
   defp hex(b), do: "0x" <> Base.encode16(b, case: :lower)
   defp unhex("0x" <> h), do: Base.decode16!(h, case: :mixed)
