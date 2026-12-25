@@ -136,6 +136,16 @@ defmodule Genswarms.GenLayer.ClientTest do
     end
   end
 
+  test "a tx finalized without a majority is not successful" do
+    # seen on Clarke: FINALIZED, leader FINISHED_WITH_RETURN, no majority
+    for {code, outcome} <- [{5, :undetermined}, {2, :undetermined}, {3, :validators_timeout}] do
+      script([7], [1], [code])
+
+      assert {:ok, %{status: :finalized, successful: false, lifecycle: %{outcome: ^outcome}}} =
+               Client.status(client(), @tx)
+    end
+  end
+
   test "await_status polls through processing and accepted until finalized, riding out errors" do
     # execution result / result are read only on decided polls (5, 5, 7)
     script([1, 4, :err, 5, 5, 7], [1], [1])

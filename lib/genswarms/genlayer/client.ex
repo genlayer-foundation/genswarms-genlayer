@@ -251,7 +251,7 @@ defmodule Genswarms.GenLayer.Client do
          execution_result: exec,
          result: result,
          lifecycle: Status.lifecycle(status, result),
-         successful: Status.successful?(status, exec)
+         successful: Status.successful?(status, exec, result)
        }}
     end
   end

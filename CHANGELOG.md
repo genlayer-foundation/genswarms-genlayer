@@ -17,3 +17,5 @@
 - `Network.transaction_manager/2`: the TransactionManager address, looked up once and
   cached when a profile does not pin it (Clarke), instead of 2 extra calls per status
   read. `resolve_transaction_manager/2` takes `rpc_mod:`.
+- `Client.status/2`: a tx that finalized without a majority (undetermined, validators
+  timeout) is no longer `successful`, although its leader finished with a return.

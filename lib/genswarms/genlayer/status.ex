@@ -103,4 +103,14 @@ defmodule Genswarms.GenLayer.Status do
   @doc "genlayer-js `isSuccessful`: ACCEPTED or FINALIZED, and the leader finished with a return."
   def successful?(status, execution_result),
     do: status in [:accepted, :finalized] and execution_result == :finished_with_return
+
+  @doc """
+  `successful?/2`, and the validators agreed. A tx that never got a majority (undetermined,
+  validators timeout) also ends up `FINALIZED` with the leader's `FINISHED_WITH_RETURN`, but
+  its state changes were not applied: only the round result tells the two apart.
+  """
+  def successful?(status, execution_result, result),
+    do:
+      successful?(status, execution_result) and
+        lifecycle(status, result)[:outcome] == :accepted
 end
