@@ -19,3 +19,5 @@
   read. `resolve_transaction_manager/2` takes `rpc_mod:`.
 - `Client.status/2`: a tx that finalized without a majority (undetermined, validators
   timeout) is no longer `successful`, although its leader finished with a return.
+- Resuming a known action only waits for its receipt. It could submit an empty transaction
+  if the signer dropped the action (nonce used by another program) in between.

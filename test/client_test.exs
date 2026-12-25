@@ -192,6 +192,50 @@ defmodule Genswarms.GenLayer.ClientTest do
              Client.write(client(), "k", "0x" <> String.duplicate("1", 40), "m")
   end
 
+  defmodule DroppingSigner do
+    # Knows the action when asked first, and has dropped it right after: another program's
+    # tx took its nonce.
+    use GenServer
+    def init(test), do: {:ok, {test, [{:ok, "0xdead", 5}]}}
+
+    def handle_call({:known_tx, _}, _from, {test, [reply | rest]}),
+      do: {:reply, reply, {test, rest}}
+
+    def handle_call({:known_tx, _}, _from, {test, []}), do: {:reply, :none, {test, []}}
+
+    def handle_call({:submit, _, params}, _from, {test, l}) do
+      send(test, {:submitted, params})
+      {:reply, {:error, :unexpected}, {test, l}}
+    end
+  end
+
+  defmodule NoReceiptRpc do
+    def receipt(_rpc, _hash), do: nil
+    def gas_price(_rpc), do: 1
+    def estimate_gas(_rpc, _tx), do: {:ok, 21_000}
+  end
+
+  test "resuming an action the signer drops meanwhile never submits an empty transaction" do
+    {:ok, signer} = GenServer.start_link(DroppingSigner, self())
+
+    chain =
+      Genswarms.Evm.Chain.new(
+        rpc: "fake",
+        chain_id: 1,
+        signer: signer,
+        sender: "0x" <> String.duplicate("2", 40),
+        rpc_mod: NoReceiptRpc,
+        receipt_timeout_ms: 5
+      )
+
+    c = Client.new(Network.profile(:bradbury), rpc_mod: StatusRpc, chain: chain)
+
+    assert {:error, {:receipt_timeout, :receipt}} =
+             Client.write(c, "k", "0x" <> String.duplicate("1", 40), "m")
+
+    refute_received {:submitted, _}
+  end
+
   describe "Consensus.tx_from_receipt/2" do
     @cm "0x0f4F0e05475723790E4a2ed0598370783C300926"
     @id "0x" <> String.duplicate("ab", 32)

@@ -81,14 +81,8 @@ defmodule Genswarms.GenLayer.Client do
          tx_calldata,
          opts
        ) do
-    known? = match?({:ok, _, _}, Signer.known_tx(chain.signer, action_key))
-
-    with {:ok, evm_data, value} <- build(c, known?, recipient, tx_calldata, opts),
-         {:ok, %{hash: hash, receipt: receipt}} <-
-           Chain.send(chain, action_key, net.consensus_main, evm_data,
-             value: value,
-             gas: opts[:gas]
-           ),
+    with {:ok, %{hash: hash, receipt: receipt}} <-
+           send_or_resume(c, action_key, recipient, tx_calldata, opts),
          {:ok, %{tx_id: tx_id, recipient: rcpt}} <-
            Consensus.tx_from_receipt(receipt, net.consensus_main) do
       {:ok, %{tx_id: tx_id, recipient: rcpt, evm_hash: hash, receipt: receipt}}
@@ -97,11 +91,26 @@ defmodule Genswarms.GenLayer.Client do
 
   defp submit(%__MODULE__{chain: nil}, _, _, _, _), do: {:error, :read_only_client}
 
-  # A known action is resumed by its action key; its EVM data is already signed and
-  # recorded, so nothing here is used (and no fee reads are made).
-  defp build(_c, true, _recipient, _tx_calldata, _opts), do: {:ok, <<>>, 0}
+  # A known action is already signed and recorded: only wait for it (no fee reads, no
+  # submit). The signer may meanwhile find that its nonce went to another program and drop
+  # it; then this times out, and the next call builds and sends the transaction again.
+  defp send_or_resume(%__MODULE__{chain: chain} = c, action_key, recipient, tx_calldata, opts) do
+    case Signer.known_tx(chain.signer, action_key) do
+      {:ok, hash, _nonce} ->
+        with {:ok, receipt} <- Chain.await_tx(chain, action_key, hash),
+             do: {:ok, %{hash: hash, receipt: receipt}}
 
-  defp build(%__MODULE__{chain: chain, network: net} = c, false, recipient, tx_calldata, opts) do
+      :none ->
+        with {:ok, evm_data, value} <- build(c, recipient, tx_calldata, opts) do
+          Chain.send(chain, action_key, c.network.consensus_main, evm_data,
+            value: value,
+            gas: opts[:gas]
+          )
+        end
+    end
+  end
+
+  defp build(%__MODULE__{chain: chain, network: net} = c, recipient, tx_calldata, opts) do
     user_value = Keyword.get(opts, :value, 0)
     validators = Keyword.get(opts, :num_of_initial_validators, net.num_of_initial_validators)
     max_rotations = Keyword.get(opts, :max_rotations, net.max_rotations)
