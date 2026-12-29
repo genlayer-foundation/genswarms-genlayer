@@ -11,3 +11,13 @@
 - `Client`: write, deploy, `gen_call` read, status, `await_status` to FINALIZED.
 - Vectors generated with genlayer-js 2.2.0 (`scripts/vectors/`).
 - Network profiles: Bradbury Phase 3, Clarke.
+- `Client.status/2` reads only the stored status while a tx is processing (1 `eth_call`
+  instead of 3); `execution_result` and `result` are `nil` and `successful` is `false`
+  until it is decided.
+- `Network.transaction_manager/2`: the TransactionManager address, looked up once and
+  cached when a profile does not pin it (Clarke), instead of 2 extra calls per status
+  read. `resolve_transaction_manager/2` takes `rpc_mod:`.
+- `Client.status/2`: a tx that finalized without a majority (undetermined, validators
+  timeout) is no longer `successful`, although its leader finished with a return.
+- Resuming a known action only waits for its receipt. It could submit an empty transaction
+  if the signer dropped the action (nonce used by another program) in between.
